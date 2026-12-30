@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>המבריח</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&family=Secular+One&display=swap">
+<style>
+:root{color-scheme:light;--y:#f7c62f;--ink:#1d1a16;--red:#c8202f;--paper:#fffdf6;--soft:#efe6cc;--mut:#5f574a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--y);color:var(--ink);font:18px/1.5 Assistant,Arial,sans-serif;overflow-x:clip}
+main{max-width:1280px;margin:auto;padding:16px max(16px,2.5vw) 40px}main.phone{max-width:520px}
+h1,h2,h3{font-family:"Secular One",Assistant,Arial,sans-serif;font-weight:400;line-height:1.1;margin:0}
+h1{font-size:clamp(38px,6vw,60px)}h2{font-size:clamp(26px,3.6vw,40px)}h3{font-size:21px}p{margin:8px 0;max-width:70ch}
+button,input{font:600 18px Assistant,Arial,sans-serif;min-height:48px;padding:8px 18px;border:2px solid var(--ink);border-radius:4px;background:var(--paper);color:var(--ink)}
+button{cursor:pointer}button.go{background:var(--red);color:#fff}button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sp{justify-content:space-between}
+.paper{background:var(--paper);border:2px solid var(--ink);border-radius:4px;padding:16px}
+.grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:start;margin-top:14px}
+.crowd{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;margin-top:12px}
+.crowd div{text-align:center;font-weight:700;font-size:17px;overflow-wrap:anywhere;line-height:1.2}.crowd svg{display:block;width:100%;max-width:110px;margin:auto;border-bottom:4px solid var(--ink)}
+.crowd .out{opacity:.45;text-decoration:line-through}.crowd small{display:block;font-size:14px;font-weight:600}
+.pips{display:flex;gap:6px}.pips i{width:36px;height:36px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center;font:600 16px Assistant,Arial}.pips .on{background:var(--red);color:#fff}.pips .was{background:var(--ink);color:var(--paper)}
+.clock{font:400 clamp(44px,8vw,92px)/1 "Secular One",Arial;font-variant-numeric:tabular-nums;direction:ltr}.clock.low{color:var(--red)}
+.phone .clock{font-size:40px}
+.act{border-top:1px solid #cfc4a4;padding:12px 0}.act p{font-size:16px;color:var(--mut);margin:4px 0 8px}
+.step{display:inline-flex;align-items:center;gap:4px}.step button{width:48px;padding:0;font-size:22px}.step output{min-width:30px;text-align:center;font-weight:700;font-size:21px}
+.err{color:var(--red);font-weight:700}
+.day{font-weight:700;margin:12px 0 4px}.tx{border-top:1px solid #d9cfb2;padding:6px 0}.tx.mine{background:#fbd9d3;margin-inline:-8px;padding-inline:8px}.tx.clue{background:#fbe59a;margin-inline:-8px;padding-inline:8px}
+.mono{font:14px "IBM Plex Mono",Consolas,monospace;direction:ltr;unicode-bidi:isolate;color:var(--mut)}
+.x{display:inline-block;background:var(--ink);height:.95em;width:3em;vertical-align:-.12em}
+.days{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}.days .tx{font-size:16px;line-height:1.25;padding-block:4px}.days .tag{margin-left:6px}.days .x{width:2.4em}@media(max-width:800px){.days{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tag{display:inline-block;font:600 14px "IBM Plex Mono",Consolas,monospace;border:1.5px solid var(--ink);padding:0 6px;margin-left:8px;direction:ltr}
+.coins{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.coin{background:var(--soft);border:1.5px solid var(--ink);padding:5px 10px;font-size:16px}.dead{text-decoration:line-through;color:var(--mut)}
+.note{background:var(--ink);color:var(--paper);padding:14px 18px;border-radius:4px;margin-top:14px}.note p{margin:4px 0}
+.vote{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.vote button{overflow-wrap:anywhere}
+.bar{display:grid;grid-template-columns:110px minmax(0,1fr) 30px;gap:10px;align-items:center;margin-top:8px}.bar div{background:var(--soft);height:22px}.bar i{display:block;height:100%;background:var(--ink)}
+#qr svg{display:block;width:100%;max-width:400px;height:auto;margin:auto;background:#fff}
+summary{cursor:pointer;font-weight:700;min-height:36px}
+@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main id="app"><h1>המבריח</h1><p>טוען את המשחק...</p></main>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+{
+/* The projecting computer runs the whole game. Phones only send choices to it.
+   Messages pass through two public MQTT relays, encrypted end to end (ECDH P-256 + AES-GCM). */
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const NEED=4,PUB=2,CAP=2,DAYS=4,CASH=10,MIN=4,MAX=16,SEC={first:50,act:30,vote:40,last:120,news:7};
+const PAPER='העיתון',SHOPS=['המאפייה','חנות הספרים','בית הקפה'];
+const COL=['#c8202f','#23605c','#7a3b1e','#2b4c7e','#8a6d1f','#5b2a4a','#3d3a35','#a8481b','#1f6f8b','#7d1f3f','#4c5a23','#6a4a86'];
+const app=document.getElementById('app'),ri=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pick=a=>a[ri(0,a.length-1)],hex=()=>ri(4096,65535).toString(16).toUpperCase();
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=ri(0,i);[a[i],a[j]]=[a[j],a[i]]}return a};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+
+/* ---------- encryption and relay ---------- */
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,''),
+ unb=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),EC={name:'ECDH',namedCurve:'P-256'};
+async function newKeys(){const k=await crypto.subtle.generateKey(EC,true,['deriveKey']);return{jwk:await crypto.subtle.exportKey('jwk',k.privateKey),pub:b64(await crypto.subtle.exportKey('raw',k.publicKey))}}
+const keyCache={};
+function shared(jwk,pub){return keyCache[pub]||(keyCache[pub]=(async()=>crypto.subtle.deriveKey({name:'ECDH',public:await crypto.subtle.importKey('raw',unb(pub),EC,false,[])},await crypto.subtle.importKey('jwk',jwk,EC,false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']))())}
+async function seal(key,o){const iv=crypto.getRandomValues(new Uint8Array(12));return{i:b64(iv),c:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(o))))}}
+async function open(key,e){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb(e.i)},key,unb(e.c))))}
+function relay(topic,got,status){
+ const seen=new Set(),cs=BROKERS.map(u=>{const c=mqtt.connect(u,{reconnectPeriod:2500,connectTimeout:7000,clean:true});
+  c.on('connect',()=>{c.subscribe(topic);status()});c.on('close',status);c.on('error',()=>{});
+  c.on('message',(t,p)=>{let e;try{e=JSON.parse(p.toString())}catch(x){return}if(!e||seen.has(e.i))return;seen.add(e.i);if(seen.size>4000)seen.clear();got(e)});return c});
+ return{send(t,e){const s=JSON.stringify(e);cs.forEach(c=>c.connected&&c.publish(t,s))},up:()=>cs.filter(c=>c.connected).length}}
+
+/* ---------- drawing ---------- */
+function person(i,mask){const c=COL[i%12];i%=6;const skin=['#f0c39a','#d79a6b','#f3d2b3','#a86b43','#e2ad80','#c58858'][i];
+ const top=[
+ '<path d="M34 34Q60 4 86 34L98 40H22Z" fill="#1d1a16"/><path d="M33 30h54v6H33z" fill="#c8202f"/>',
+ '<path d="M36 44Q34 16 60 16T84 44Q74 28 60 29T36 44Z" fill="#3a2417"/>',
+ '<path d="M32 74Q24 16 60 14Q96 16 88 74L80 72Q84 34 60 32Q36 34 40 72Z" fill="#8f3f1c"/>',
+ '<path d="M36 38Q38 16 62 17Q84 18 85 36L100 41Q80 43 36 40Z" fill="#23605c"/>',
+ '<path d="M38 12h44v24H38z" fill="#1d1a16"/><path d="M26 34h68v6H26z" fill="#1d1a16"/><path d="M38 28h44v6H38z" fill="#fffdf6"/>',
+ '<circle cx="60" cy="14" r="11" fill="#1d1a16"/><path d="M36 46Q32 20 60 20T84 46Q76 32 60 32T36 46Z" fill="#1d1a16"/>'][i];
+ const face=mask>1?'<path d="M38 40Q60 32 82 40V64Q60 88 38 64Z" fill="#fffdf6"/><path d="M60 36Q74 36 82 40V64Q74 75 60 78Z" fill="#e4dac0"/><path d="M44 50q7-6 13 1q-7 4-13-1M63 51q6-7 13-1q-6 5-13 1" fill="#1d1a16"/>':
+ (mask?'<path d="M36 44Q60 38 84 44L80 58Q70 60 60 53Q50 60 40 58Z" fill="#1d1a16"/>':'')+'<circle cx="51" cy="50" r="2.6" fill="'+(mask?'#fffdf6':'#1d1a16')+'"/><circle cx="69" cy="50" r="2.6" fill="'+(mask?'#fffdf6':'#1d1a16')+'"/><path d="M53 66q7 5 14 0" fill="none" stroke="#1d1a16" stroke-width="2.4" stroke-linecap="round"/>';
+ return'<svg viewBox="0 0 120 170" aria-hidden="true"><path d="M8 170Q8 98 44 90L60 100L76 90Q112 98 112 170Z" fill="'+c+'"/><path d="M60 100L76 90Q112 98 112 170H74Z" fill="#1d1a16" opacity=".28"/><path d="M44 90L60 128L76 90L60 100Z" fill="#fffdf6"/><path d="M57 104h6l3 22-6 8-6-8z" fill="#1d1a16"/><path d="M50 74h20v20l-10 8-10-8z" fill="'+skin+'"/><ellipse cx="60" cy="54" rx="24" ry="27" fill="'+skin+'"/><path d="M64 28Q84 32 84 54T62 81Q76 68 76 52T64 28Z" fill="#1d1a16" opacity=".14"/>'+face+top+'</svg>'}
+const X='<span class="x" role="img" aria-label="מוסתר"></span>',m=t=>'<span class="mono">'+t+'</span>';
+const pips=d=>'<div class="pips">'+Array.from({length:DAYS},(_,i)=>'<i class="'+(i+1===d?'on':i+1<d?'was':'')+'">'+(i+1)+'</i>').join('')+'</div>';
+const clock=()=>'<div class="clock" id="clk" role="timer"></div>';
+
+/* ================= host ================= */
+let H=null,net=null,seqN=0;
+const alive=()=>H.ps.filter(p=>p.alive),P=i=>H.ps[i];
+function addPlayer(name,pub){let n=String(name||'שחקן').trim().slice(0,14)||'שחקן',k=2,b=n;while(H.ps.some(p=>p.name===n))n=b+' '+k++;H.ps.push({name:n,pub,alive:true,kk:0});}
+function begin(){H.ps.forEach(p=>Object.assign(p,{alive:true,cash:CASH,coins:[],priv:0,pubOut:0,dest:'',old:hex(),acted:false,vote:null,log:'',err:''}));
+ H.sm=ri(0,H.ps.length-1);const sh=shuf(SHOPS.slice());shuf(H.ps.map((_,i)=>i).filter(i=>i!==H.sm)).forEach((i,n)=>P(i).dest=sh[n%sh.length]);P(H.sm).dest=PAPER;H.led=[];H.rej={};H.out=[];H.news='';H.win=null;H.day=0;nextDay()}
+const total=p=>p.priv+p.pubOut,goal=p=>total(p)>=NEED&&p.pubOut>=PUB;
+function phase(ph,s){H.ph=ph;H.until=Date.now()+s*1000;H.left=null}
+function nextDay(){H.day++;H.today=[];alive().forEach(p=>{p.acted=false;p.err='';p.log='';p.plan=p.bot?bot(p):null});phase('act',H.day===1?SEC.first:SEC.act)}
+function bot(p){return !p.coins.length?(H.day===1&&Math.random()<.2?{a:'wait'}:{a:'mint',dep:ri(4,8)}):goal(p)||Math.random()<.12?{a:'wait'}:(p.pubOut<PUB&&(p.priv>=2||Math.random()<.5)?{a:'pour',p:0,u:PUB-p.pubOut}:{a:'pour',p:2,u:0})}
+const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b;
+function act(p,o){ // '' means the day's action was used
+ if(o.a==='wait')p.log='חיכיתם היום.';
+ else if(o.a==='mint'){if(!int(o.dep,1,p.cash))return'אין לכם מספיק מטבעות רגילים.';const cm=hex();p.cash-=o.dep;p.coins.push({v:o.dep,cm});H.today.push({k:'mint',who:H.ps.indexOf(p),q:o.dep,cm});p.log='הפקדתם '+o.dep+'. השם והסכום יופיעו ביומן.'}
+ else if(o.a==='pour'){if(goal(p))return'כבר השלמתם את המשימה.';if(!int(o.p,0,CASH)||!int(o.u,0,CASH)||!(o.p+o.u))return'בחרו סכום לתשלום.';
+  const q=o.p+o.u;if(q>CAP)return'אפשר לשלם עד '+CAP+' מטבעות ביום.';p.coins.sort((a,b)=>b.v-a.v);const use=p.coins[0]&&p.coins[0].v>=q?[p.coins[0]]:p.coins.slice(0,2),t=use.reduce((s,c)=>s+c.v,0);
+  if(t<q)return p.coins.length?'אין לכם מספיק מטבעות פרטיים לסכום הזה.':'אין לכם מטבע פרטי. קודם צריך להפקיד.';
+  p.coins=p.coins.filter(c=>!use.includes(c));const ch=hex();if(t>q)p.coins.push({v:t-q,cm:ch});p.priv+=o.p;p.pubOut+=o.u;
+  H.today.push({k:'pour',src:H.ps.indexOf(p),sn:[hex(),hex()],cm:shuf([hex(),ch]),u:o.u,to:p.dest});p.log='שילמתם '+q+' אל '+p.dest+(o.u?', מהם '+o.u+' בגלוי':', הכול מוסתר')+'.'}
+ else if(o.a==='reuse'){H.rej[H.day]=(H.rej[H.day]||0)+1;p.log='נדחה: ההוכחה תקינה, אבל המספר הסידורי '+p.old+' כבר מופיע ביומן.'}
+ else return'פעולה לא מוכרת.';
+ p.acted=true;return''}
+function advance(){
+ if(H.ph==='act'){alive().forEach(p=>{if(p.plan&&!p.acted){if(act(p,p.plan))act(p,{a:'wait'})}});
+  shuf(H.today).forEach(x=>H.led.push({...x,day:H.day}));H.today=[];
+  H.ps.forEach(p=>{p.vote=null});alive().forEach(p=>{if(p.bot)p.vote=pick(H.ps.map((_,i)=>i).filter(i=>P(i).alive&&P(i)!==p))});phase('vote',H.day===DAYS?SEC.last:SEC.vote)}
+ else if(H.ph==='vote'){
+  const t={};alive().forEach(p=>{if(p.vote!==null)t[p.vote]=(t[p.vote]||0)+1});const mx=Math.max(0,...Object.values(t)),top=Object.keys(t).filter(k=>t[k]===mx);
+  H.tally=t;H.news=!mx?'אף אחד לא הצביע, ולכן אף אחד לא יצא.':top.length>1?'תיקו בהצבעה. אף אחד לא יצא.':'';
+  if(mx&&top.length===1){const i=+top[0];P(i).alive=false;H.out.push(i);if(i===H.sm)return end('class','המבריח נתפס: '+P(i).name);H.news=P(i).name+' בחוץ, ולא היה המבריח.'}
+  if(H.day===DAYS||alive().length<3)return goal(P(H.sm))?end('sm','המבריח ניצח: '+P(H.sm).name):end('late','הכיתה ניצחה: הכסף לא הגיע בזמן');
+  phase('news',SEC.news)}
+ else if(H.ph==='news')nextDay()}
+function end(w,t){H.win=w;H.news=t;H.ph='end';H.until=0}
+function view(p){const i=H.ps.indexOf(p),g=H.ph!=='lobby';
+ return{seq:++seqN,ph:H.ph,day:H.day||0,left:H.left!==null&&H.left!==undefined?H.left:H.until?H.until-Date.now():0,paused:!!H.left,news:H.news||'',ros:H.ps.map(q=>({n:q.name,a:q.alive})),
+  me:{i,n:p.name,a:p.alive,k:p.kk,sm:g&&i===H.sm,dest:p.dest,cash:p.cash,coins:p.coins,priv:p.priv,pub:p.pubOut,acted:p.acted,vote:p.vote,log:p.log,err:p.err,old:p.old,goal:g&&goal(p)},
+  end:H.ph==='end'?{w:H.win,sm:P(H.sm).name}:null}}
+async function push(p){if(p.bot||!net)return;const v=view(p),k=await shared(H.keys.jwk,p.pub);net.send('vanishcrowd/'+H.code+'/'+p.pub.slice(0,20),await seal(k,v))}
+const pushAll=()=>H.ps.forEach(p=>push(p).catch(()=>{}));
+function changed(){store.set('smuggler-host',{t:Date.now(),H});drawHost();pushAll()}
+async function hostGot(e){if(!e.f||typeof e.f!=='string'||e.f.length>100)return;let o;try{o=await open(await shared(H.keys.jwk,e.f),e)}catch(x){return}
+ let p=H.ps.find(q=>q.pub===e.f);
+ if(!p){if(o.t!=='join'||H.ph!=='lobby'||H.ps.length>=MAX)return;addPlayer(o.name,e.f);return changed()}
+ if(!(o.k>p.kk))return push(p);
+ p.kk=o.k;p.err='';
+ if(o.t==='act'&&H.ph==='act'&&!H.left&&o.day===H.day&&p.alive&&!p.acted)p.err=act(p,o)||'';
+ if(o.t==='vote'&&H.ph==='vote'&&!H.left&&o.day===H.day&&p.alive&&int(o.v,0,H.ps.length-1)&&P(o.v).alive&&P(o.v)!==p)p.vote=o.v;
+ early();changed()}
+function early(){if(H.ph==='act'&&alive().every(p=>p.acted||p.bot))advance();else if(H.ph==='vote'&&H.day<DAYS&&alive().every(p=>p.vote!==null)&&alive().some(p=>!p.bot))advance()}
+function txRow(x){const mine=H.ph==='end'&&(x.who===H.sm||x.src===H.sm);
+ return'<div class="tx'+(mine?' mine':x.u&&x.to===PAPER?' clue':'')+'"><span class="tag">'+(x.k==='mint'?'Mint':'Pour')+'</span>'+(x.k==='mint'?'<b>'+esc(P(x.who).name)+'</b> הפקדה '+x.q+'<br>'+m('cm '+x.cm):X+' '+(x.u?'<b>'+x.u+' אל '+x.to+'</b>':X)+'<br>'+m('sn '+x.sn.join(' ')+' π✓'))+(mine?' <b>המבריח</b>':'')+'</div>'}
+function ledger(){let h='<div class="paper" style="margin-top:14px"><div class="row sp"><h3>היומן הציבורי</h3><span>'+X+' = מוסתר</span></div><div class="days">';const last=H.ph==='act'?H.day-1:H.day;
+ for(let d=1;d<=DAYS;d++){const t=H.led.filter(x=>x.day===d);h+='<div><div class="day">יום '+d+'</div>'+(d>last?'<div class="tx">'+(d===H.day?'נרשם בסוף היום':'')+'</div>':t.map(txRow).join('')||'<div class="tx">אין עסקאות</div>')+(H.rej[d]&&d<=last?'<div class="tx"><b>הרשת דחתה '+(H.rej[d]===1?'עסקה אחת':H.rej[d]+' עסקאות')+': הוצאה כפולה</b></div>':'')+'</div>'}
+ return h+'</div></div>'}
+function crowd(){return'<div class="crowd">'+H.ps.map((p,i)=>'<div class="'+(H.ph!=='lobby'&&!p.alive?'out':'')+'">'+person(i,H.ph==='end'?0:2)+esc(p.name)+(H.ph==='end'?'<small>'+(i===H.sm?'המבריח':goal(p)?'השלים משימה':'לא השלים')+'</small>':'')+'</div>').join('')+'</div>'}
+const link=()=>location.href.split('#')[0]+'#'+H.code+'.'+H.keys.pub;
+const B=(a,t,c)=>'<button class="'+(c||'')+'" data-h="'+a+'">'+t+'</button>';
+const LES={class:'הבלשים לא שברו את ההצפנה. הם השתמשו בהפקדות, בתזמון, ביציאה הציבורית ובשיחה.',sm:'הרשת וידאה שכל עסקה חוקית, אבל אף אחד לא הצליח לקשר בין ההפקדה ליציאה. המבריח נעלם בקהל.',late:'המבריח נשאר נסתר, אבל לא הספיק להעביר 4 מטבעות, מהם 2 בגלוי.'};
+function drawHost(){let h='';const wait=H.ph==='act'?alive().filter(p=>p.acted||p.bot).length+' מתוך '+alive().length+' בחרו':H.ph==='vote'?alive().filter(p=>p.vote!==null).length+' מתוך '+alive().length+' הצביעו':'';
+ if(H.ph==='lobby')h='<div class="grid"><div><h1>המבריח</h1><p>אחד מכם יעביר כסף לעיתון. כולכם תראו את היומן הציבורי. יש לכם 4 ימים לגלות מי זה.</p><p><b>כל יום:</b> כל אחד בוחר פעולה בטלפון, ואז כולם מצביעים את מי להוציא. לכל אחד יש משימת תשלום סודית משלו. מותר לדבר ולשקר, אסור להראות את המסך.</p><h3 style="margin-top:18px">'+H.ps.length+' שחקנים בפנים</h3>'+crowd()+'<div class="row" style="margin-top:16px">'+B('start','להתחיל','go')+B('bot','להוסיף שחקן מחשב')+(H.ps.length?B('pop','להסיר את האחרון'):'')+'</div><p class="err" id="herr" aria-live="polite"></p></div><div class="paper"><h3>סרקו כדי להצטרף</h3><div id="qr"></div><div class="row">'+B('copy','להעתיק קישור')+'<span id="net"></span></div>'+(/^(file:|http:\/\/(localhost|127))/.test(location.href)?'<p class="err">הקובץ פתוח מהמחשב, ולכן טלפונים לא יוכלו להיכנס. העלו אותו לאתר והקרינו משם.</p>':'')+'</div></div>';
+ else if(H.ph==='end')h='<h2>'+esc(H.news)+'</h2>'+crowd()+ledger()+'<div><div class="note"><h3>מה קרה כאן</h3><p>'+LES[H.win]+'</p><p>מעטפה (cm) מתפרסמת כשמטבע נוצר, ומספר סידורי (sn) כשהוא מוצא. ההוכחה (π) מאשרת שהם מתאימים, בלי לגלות איזה שייך לאיזה.</p></div><div class="row" style="margin-top:14px">'+B('again','סיבוב נוסף, אותם שחקנים','go')+B('reset','משחק חדש')+'</div></div>';
+ else{const T={act:['יום '+H.day+': בחרו פעולה בטלפון','הבחירות סודיות. התוצאות יופיעו ביומן בסוף היום.'],vote:H.day===DAYS?['הכרעה אחרונה: מי המבריח?','זו ההזדמנות האחרונה. אפשר לשנות הצבעה עד שהזמן נגמר.']:['מי המבריח?','מי שיקבל הכי הרבה קולות יוצא. בתיקו אף אחד לא יוצא.'],news:[H.news,'היום הבא מתחיל מיד.']}[H.ph];
+  const got=H.led.filter(x=>x.to===PAPER).reduce((n,x)=>n+x.u,0);
+  h='<div class="row sp"><div style="flex:1 1 420px"><h2>'+esc(T[0])+'</h2><p>'+T[1]+'</p><div class="row">'+pips(H.day)+'<b>'+wait+'</b></div></div>'+clock()+'</div>'+crowd()+(H.ph==='news'?'<div class="paper" style="margin-top:14px"><h3>תוצאות ההצבעה</h3>'+(Object.keys(H.tally).sort((a,b)=>H.tally[b]-H.tally[a]).map(i=>'<div class="bar"><b>'+esc(P(i).name)+'</b><div><i style="width:'+100*H.tally[i]/H.ps.length+'%"></i></div><span>'+H.tally[i]+'</span></div>').join('')||'<p>אין קולות.</p>')+'</div>':'<div class="note"><b>העיתון קיבל בגלוי עד עכשיו: '+got+'.</b> המבריח חייב להעביר לו 4, מהם לפחות 2 בגלוי, ועד 2 ביום. מי הפקיד לפני שהכסף הגיע?</div>')+ledger()+'<div class="row" style="margin-top:14px">'+B('pause',H.left?'להמשיך':'להשהות')+B('skip','לסיים שלב')+'<span id="net"></span></div>'}
+ app.innerHTML=h;const q=document.getElementById('qr');if(q){const c=qrcode(0,'M');c.addData(link());c.make();q.innerHTML=c.createSvgTag({cellSize:6,margin:2,scalable:true})}tick();netState()}
+function netState(){const e=document.getElementById('net');if(e&&net)e.textContent=net.up()?'מחובר':'מתחבר...'}
+let left=0,hostMode=false,at=0;
+function tick(){const c=document.getElementById('clk'),l=hostMode?(H.left||H.until-Date.now()):left-(V&&V.paused?0:Date.now()-at);if(!c)return;const s=Math.max(0,Math.ceil(l/1000));c.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');c.className='clock'+(s<=10?' low':'')}
+async function host(saved){hostMode=true;app.className='';
+ H=saved||{ph:'lobby',code:Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join(''),keys:await newKeys(),ps:[],left:null};
+ if(saved&&H.until&&!H.left&&!['lobby','end'].includes(H.ph))H.left=Math.max(5000,H.until-Date.now());
+ net=relay('vanishcrowd/'+H.code+'/host',hostGot,netState);changed();
+ setInterval(()=>{tick();if(['act','vote','news'].includes(H.ph)&&!H.left&&Date.now()>H.until+(H.ph==='news'?0:900)){advance();changed()}},250);
+ setInterval(pushAll,3000)}
+app.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;const a=b.dataset.h;
+ if(a==='new'){store.del('smuggler-host');return host()}
+ if(a==='resume')return host(store.get('smuggler-host').H);
+ if(a==='copy'){navigator.clipboard.writeText(link()).then(()=>b.textContent='הועתק',()=>b.textContent='ההעתקה נכשלה');return}
+ if(a==='start'){if(H.ps.length<MIN){document.getElementById('herr').textContent='צריך לפחות '+MIN+' שחקנים. אפשר להשלים עם שחקני מחשב.';return}begin()}
+ if(a==='bot'&&H.ps.length<MAX){const f=['נועה','אלמוג','דנה','יובל','עומר','מאיה','איתי','שירה','גיא','תמר','רון','הילה'].find(n=>!H.ps.some(p=>p.name===n));addPlayer(f||'מחשב','bot'+hex()+hex());H.ps[H.ps.length-1].bot=true}
+ if(a==='pop')H.ps.pop();
+ if(a==='pause'){if(H.left){H.until=Date.now()+H.left;H.left=null}else H.left=Math.max(1000,H.until-Date.now())}
+ if(a==='skip'){H.left=null;advance()}
+ if(a==='again'){H.ph='lobby';H.news='';H.ps.forEach(p=>p.alive=true)}
+ if(a==='reset'){store.del('smuggler-host');location.reload();return}
+ changed()});
+
+/* ================= player ================= */
+let V=null,me=null,pend=null,ui={dep:5,p:1,u:1},shown='',peek=false,hostKey,hostPub,lastSeen=0,joined=false;
+async function sendHost(o){net.send('vanishcrowd/'+me.code+'/host',{f:me.pub,...await seal(hostKey,o)})}
+function submit(o){me.k=Math.max(me.k,V?V.me.k:0)+1;store.set(me.slot,me);pend={...o,k:me.k,day:V.day};sendHost(pend);drawPlayer(true)}
+async function playerGot(e){let v;try{v=await open(hostKey,e)}catch(x){return}
+ if(V&&v.seq<V.seq&&V.seq-v.seq<200)return;
+ const fresh=!V||V.ph!==v.ph||V.day!==v.day;V=v;lastSeen=Date.now();left=v.left;at=Date.now();
+ if(fresh){pend=null;if(v.ph==='act'){const u=Math.min(1,Math.max(0,PUB-v.me.pub));ui={dep:Math.min(ui.dep,Math.max(1,v.me.cash)),u,p:Math.max(0,Math.min(CAP,NEED-v.me.priv-v.me.pub)-u)}}}
+ if(pend&&v.me.k>=pend.k)pend=null;drawPlayer()}
+const stepper=(k,l)=>'<span class="step" role="group" aria-label="'+l+'"><button data-s="'+k+',-1" aria-label="פחות">−</button><output>'+ui[k]+'</output><button data-s="'+k+',1" aria-label="יותר">+</button></span>';
+function drawPlayer(force){
+ const key=V?JSON.stringify([{...V,seq:0,left:0},pend,ui,peek]):'x'+joined;if(!force&&key===shown)return tick();shown=key;let h='';
+ if(!V){h='<h1>המבריח</h1>'+(joined?'<p>מצטרפים למשחק...</p><p>אם זה נמשך יותר מ-15 שניות, ודאו שהמשחק עדיין לא התחיל ושיש אינטרנט.</p>':'<form id="jf" class="paper" style="margin-top:16px"><label for="nm"><b>איך קוראים לכם?</b></label><div class="row" style="margin-top:8px"><input id="nm" maxlength="14" autocomplete="off" style="flex:1"><button class="go">להצטרף</button></div><p class="err" id="jerr" aria-live="polite"></p></form>');app.innerHTML=h;return}
+ const y=V.me,top=t=>'<div class="row sp"><h2>'+t+'</h2>'+(['act','vote'].includes(V.ph)?clock():'')+'</div>';
+ const mission='<div class="note"><button data-p="peek" aria-expanded="'+peek+'">'+(peek?'להסתיר את המשימה':'להציג את המשימה שלי')+'</button>'+(peek?'<h3 style="margin-top:12px">'+(y.sm?'אתם המבריח':'אתם לא המבריח')+'</h3><p>העבירו אל <b>'+y.dest+'</b> 4 מטבעות, מהם לפחות 2 ביציאה ציבורית. אפשר לשלם עד 2 ביום, ולכן צריך יום אחד להפקדה ושניים לתשלום.</p><p>'+(y.sm?'אם תעשו זאת ותשרדו את ההצבעות, ניצחתם.':'גלו מי מעביר כסף לעיתון, והשלימו גם את המשימה שלכם.')+'</p><p>הועברו עד עכשיו: '+(y.priv+y.pub)+', מהם '+y.pub+' בגלוי.</p>':'')+'</div>';
+ if(V.ph==='lobby')h=top('שלום '+esc(y.n))+'<p>אתם בפנים. המשחק יתחיל כשכולם יצטרפו.</p><div style="max-width:180px;margin:20px auto">'+person(y.i,2)+'</div>';
+ else if(V.ph==='end')h=top(V.end.w==='sm'?'המבריח ניצח':'הכיתה ניצחה')+'<p>המבריח היה '+esc(V.end.sm)+'.</p><p>'+(y.goal?'השלמתם את המשימה שלכם.':'לא השלמתם את המשימה שלכם.')+'</p>';
+ else if(!y.a)h=top('יצאתם מהמשחק')+'<p>המשיכו לעקוב על המסך הגדול, ואל תגלו מה ידעתם.</p>';
+ else if(V.ph==='news')h=top('תוצאות ההצבעה')+'<p>'+esc(V.news)+'</p>';
+ else if(V.ph==='vote')h=top(V.day===DAYS?'הכרעה אחרונה':'מי המבריח?')+'<p>'+(V.day===DAYS?'אפשר לשנות הצבעה עד שהזמן נגמר.':'בחרו את מי להוציא.')+'</p><div class="vote">'+V.ros.map((r,i)=>r.a&&i!==y.i?'<button data-v="'+i+'" aria-pressed="'+((pend&&pend.t==='vote'?pend.v:y.vote)===i)+'">'+esc(r.n)+'</button>':'').join('')+'</div>';
+ else{h=top('יום '+V.day)+mission+'<div class="paper" style="margin-top:14px"><div class="coins"><span class="coin">רגילים: '+y.cash+'</span>'+y.coins.map(c=>'<span class="coin">פרטי: <b>'+c.v+'</b></span>').join('')+'<span class="coin dead">משומש: 4</span></div><div class="err" aria-live="polite">'+esc(y.err)+'</div>'+
+  (y.acted?'<p><b>'+esc(y.log)+'</b></p><p>ממתינים לשאר השחקנים.</p>':pend?'<p><b>שולח...</b></p>':
+  '<div class="act"><h3>להפקיד (Mint)</h3><p>השם והסכום שלכם יהיו גלויים.</p><div class="row">'+stepper('dep','סכום להפקדה')+'<button data-a="mint">להפקיד</button></div></div>'+
+  '<div class="act"><h3>לשלם (Pour)</h3><p>השם מוסתר. ביציאה ציבורית הסכום והיעד גלויים. עד 2 מטבעות ביום.</p><div class="row">מוסתר '+stepper('p','סכום מוסתר')+'</div><div class="row" style="margin-top:8px">ציבורי '+stepper('u','סכום ציבורי')+'<button data-a="pour">לשלם</button></div></div>'+
+  '<div class="act"><div class="row"><button data-a="wait">לחכות היום</button></div></div><details><summary>לנסות לרמות</summary><button data-a="reuse">לשלם במטבע המשומש</button></details>')+'</div>'}
+ app.innerHTML=h+(V.paused?'<p><b>המשחק מושהה.</b></p>':'')+'<p id="lost" class="err" aria-live="polite"></p>';tick()}
+async function player(code,pub,slot){app.className='phone';hostPub=pub;const id='smuggler-'+code+(slot?'-'+slot:'');me=store.get(id);if(!me){me={code,k:0,slot:id,...await newKeys()}}
+ hostKey=await shared(me.jwk,pub);joined=!!me.name;
+ net=relay('vanishcrowd/'+code+'/'+me.pub.slice(0,20),playerGot,()=>{if(joined&&!V&&net&&net.up())sendHost({t:'join',name:me.name,k:0})});
+ drawPlayer();
+ app.addEventListener('submit',e=>{e.preventDefault();const n=document.getElementById('nm').value.trim();if(!n){document.getElementById('jerr').textContent='כתבו שם כדי להצטרף.';return}me.name=n;joined=true;store.set(id,me);sendHost({t:'join',name:n,k:0});drawPlayer()});
+ app.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!V)return;const D=b.dataset;
+  if(D.p){peek=!peek;drawPlayer()}
+  else if(D.s){const[k,n]=D.s.split(',');ui[k]=Math.max(k==='dep'?1:0,Math.min(k==='dep'?Math.max(1,V.me.cash):CAP,ui[k]+ +n));if(k!=='dep'&&ui.p+ui.u>CAP)ui[k==='p'?'u':'p']=CAP-ui[k];drawPlayer();app.querySelector('[data-s="'+D.s+'"]')?.focus({preventScroll:true})}
+  else if(D.a)submit({t:'act',a:D.a,dep:ui.dep,p:ui.p,u:ui.u});
+  else if(D.v)submit({t:'vote',v:+D.v})});
+ setInterval(()=>{if(joined&&!V)sendHost({t:'join',name:me.name,k:0});else if(pend)sendHost(pend);const l=document.getElementById('lost');if(l)l.textContent=Date.now()-lastSeen>12000?'החיבור למסך הראשי נותק. מנסים להתחבר שוב...':''},2000);
+ setInterval(tick,250)}
+
+/* ================= start ================= */
+const h=location.hash.slice(1).split('.');
+if(!window.mqtt||!window.qrcode||!window.crypto||!crypto.subtle)app.innerHTML='<h1>המבריח</h1><p>המשחק לא נטען. צריך חיבור לאינטרנט ועמוד בכתובת https.</p>';
+else if(h.length>1&&h[1].length>80)player(h[0],h[1],h[2]).catch(()=>{app.innerHTML='<h1>המבריח</h1><p>הקישור לא תקין. סרקו שוב את הקוד.</p>'});
+else{const s=store.get('smuggler-host');if(s&&s.H&&s.H.ps.length&&Date.now()-s.t<72e5)app.innerHTML='<h1>המבריח</h1><p>נמצא משחק פתוח עם '+s.H.ps.length+' שחקנים.</p><div class="row">'+B('resume','להמשיך אותו','go')+B('new','משחק חדש')+'</div>';else host()}
+}
+</script>
+</body>
+</html>
